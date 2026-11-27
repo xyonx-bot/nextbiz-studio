@@ -4,12 +4,14 @@ import { useState } from "react";
 import Link from "next/link";
 import { logoutClientAction } from "@/app/portal/actions";
 
-export type Tab = "overview" | "messages" | "payments" | "files" | "updates";
+export type Tab = "overview" | "proposal" | "forms" | "messages" | "payments" | "files" | "updates";
 type Nav = Tab | "account" | "home";
 
 const initials = (n: string) => n.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("");
 
 const I = {
+  forms: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="4" y="3" width="16" height="18" rx="2" /><path d="M8 8h8M8 12h8M8 16h5" /></svg>,
+  proposal: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z" /><path d="M14 3v6h6M8 13h8M8 17h5" /></svg>,
   overview: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7" height="9" rx="1" /><rect x="14" y="3" width="7" height="5" rx="1" /><rect x="14" y="12" width="7" height="9" rx="1" /><rect x="3" y="16" width="7" height="5" rx="1" /></svg>,
   messages: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></svg>,
   payments: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="2" y="5" width="20" height="14" rx="2" /><path d="M2 10h20M6 15h4" /></svg>,
@@ -25,7 +27,11 @@ const I = {
  * Sidebar: project (switcher when there are several) · Overview / Messages / Payments / Files / Updates · Account · Log out.
  * Phones: the sidebar becomes a drawer behind the ≡ button (admin.css .side/.scrim rules).
  */
-export function PortalShell({ client, projects, project, current, counts, crumb, title, acts, children }: {
+export function PortalShell({ client, projects, project, current, counts, crumb, title, acts, children, proposalLabel, formsOpen }: {
+  /** open "Project details" forms (undefined = the project has none → no tab) */
+  formsOpen?: number;
+  /** "Proposal" / "Agreement" when the project has one the client can see — adds the tab */
+  proposalLabel?: string | null;
   client: { name: string; business: string | null };
   projects: { id: string; title: string }[];
   project?: { id: string; title: string };
@@ -40,7 +46,10 @@ export function PortalShell({ client, projects, project, current, counts, crumb,
   const close = () => setOpen(false);
   const href = (t: Tab) => `/portal/p/${project!.id}${t === "overview" ? "" : `?tab=${t}`}`;
   const tabs: [Tab, string, number | undefined][] = [
-    ["overview", "Overview", undefined], ["messages", "Messages", counts?.unread], ["payments", "Payments", counts?.due],
+    ["overview", "Overview", undefined],
+    ...(proposalLabel ? [["proposal", proposalLabel, undefined] as [Tab, string, number | undefined]] : []),
+    ...(formsOpen !== undefined ? [["forms", "Forms", formsOpen || undefined] as [Tab, string, number | undefined]] : []),
+    ["messages", "Messages", counts?.unread], ["payments", "Payments", counts?.due],
     ["files", "Files", undefined], ["updates", "Updates", undefined],
   ];
 

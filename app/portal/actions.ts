@@ -4,12 +4,14 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import {
-  FILE_MAX_BYTES, addFile, addLink, addMessage, checkPassword, currentClient, endClientSession, getClientByEmail, getProject,
+  FILE_MAX_BYTES, addClientContact, addFile, addLink, addMessage, checkPassword, currentClient, endClientSession, getClientByLogin, getProject,
   issueLoginCode, setClientPassword, startClientSession, verifyLoginCode, verifyPasswordLogin,
 } from "@/lib/portal";
 import { notifyStudio, sendLoginCode } from "@/lib/portal-notify";
+import { fmtPhone, looksLikeEmail, normPhone } from "@/lib/phone";
+import { sendWaLoginCode, waOn } from "@/lib/whatsapp";
 
-export type LoginState = { step: "email" | "code"; email?: string; error?: string; note?: string } | null;
+export type LoginState = { step: "email" | "code"; email?: string; error?: string; note?: string; via?: "email" | "whatsapp" } | null;
 
 /* simple per-process limiter: 10 login tries per IP per 10 minutes */
 const hits = new Map<string, number[]>();
@@ -23,17 +25,28 @@ async function limited(scope: string): Promise<boolean> {
 }
 const validEmail = (e: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) && e.length <= 160;
 
-/** Step 1: email → we send a 6-digit code. Always answers the same, so the form never reveals who is a client. */
+/**
+ * Step 1: email or WhatsApp number → a 6-digit code (email: free; WhatsApp: paid, so capped per client/day and per month).
+ * Answers the same whether or not they're a client, so the form never reveals who is one.
+ */
 export async function requestCodeAction(_prev: LoginState, fd: FormData): Promise<LoginState> {
-  const email = String(fd.get("email") ?? "").trim();
-  if (!validEmail(email)) return { step: "email", email, error: "That email doesn't look right." };
-  if (await limited("code")) return { step: "email", email, error: "Too many tries. Wait a few minutes, or ask the studio for a login link." };
-  const c = await getClientByEmail(email);
+  const login = String(fd.get("email") ?? "").trim();
+  const isEmail = looksLikeEmail(login);
+  const e164 = isEmail ? null : normPhone(login);
+  if (isEmail ? !validEmail(login) : !e164) return { step: "email", email: login, error: isEmail ? "That email doesn't look right." : "That number doesn't look right. Indian numbers: 10 digits. Others: start with + and the country code." };
+  if (await limited("code")) return { step: "email", email: login, error: "Too many tries. Wait a few minutes, or ask the studio for a login link." };
+  if (!isEmail && !(await waOn())) return { step: "email", email: login, error: "Login by WhatsApp isn't available right now. Use your email, or ask us for a login link." };
+  const c = await getClientByLogin(login);
   if (c && c.portal_enabled) {
     const code = await issueLoginCode(c.id);
-    if (code) await sendLoginCode(c, code);
+    if (code && isEmail) await sendLoginCode(c, code);
+    if (code && !isEmail) {
+      const r = await sendWaLoginCode(c.id, e164!, code);
+      if (!r.ok && "limit" in r) return { step: "email", email: login, error: `You've asked for a lot of codes today.${c.email ? " Use your email instead," : ""} Try again tomorrow, or ask us for a login link.` };
+    }
   }
-  return { step: "code", email, note: `If ${email} has a portal, a 6-digit code is on its way. It works for 15 minutes.` };
+  const shown = isEmail ? login : fmtPhone(e164);
+  return { step: "code", email: login, via: isEmail ? "email" : "whatsapp", note: `If ${shown} has a portal, a 6-digit code is on its way${isEmail ? "" : " on WhatsApp"}. It works for 15 minutes.` };
 }
 
 /** Step 2: the code. */
@@ -51,8 +64,8 @@ export async function passwordLoginAction(_prev: LoginState, fd: FormData): Prom
   const email = String(fd.get("email") ?? "").trim();
   const pw = String(fd.get("password") ?? "");
   if (await limited("pw")) return { step: "email", email, error: "Too many tries. Wait a few minutes, or use a code." };
-  const c = validEmail(email) && pw ? await verifyPasswordLogin(email, pw) : null;
-  if (!c) return { step: "email", email, error: "Email or password didn't match. You can log in with a code instead." };
+  const c = email && pw ? await verifyPasswordLogin(email, pw) : null;
+  if (!c) return { step: "email", email, error: "That login or password didn't match. You can log in with a code instead." };
   await startClientSession(c.id);
   redirect("/portal");
 }
@@ -71,7 +84,7 @@ export async function setPasswordAction(_prev: PwState, fd: FormData): Promise<P
   if (pw.length < 8) return { error: "Use at least 8 characters." };
   if (pw !== again) return { error: "The two passwords don't match." };
   if (c.has_password) {
-    const full = await getClientByEmail(c.email);
+    const full = await getClientByLogin(c.email ?? c.phone_e164 ?? "");
     if (!full?.password_hash || !(await checkPassword(old, full.password_hash))) return { error: "Your current password isn't right." };
   }
   await setClientPassword(c.id, pw);
@@ -128,4 +141,21 @@ export async function uploadFileAction(_prev: PostState, fd: FormData): Promise<
   }
   revalidatePath(`/portal/p/${own.p.id}`);
   return { ok: true, at: Date.now() };
+}
+
+export type ContactState = { ok?: string; error?: string; at?: number } | null;
+/** The client adds a missing email or WhatsApp number (never changes an existing one — the studio does that). */
+export async function addContactAction(_prev: ContactState, fd: FormData): Promise<ContactState> {
+  const c = await currentClient();
+  if (!c) redirect("/portal/login");
+  const email = String(fd.get("email") ?? "").trim(), phone = String(fd.get("phone") ?? "").trim();
+  if (!email && !phone) return { error: "Add an email or a WhatsApp number." };
+  if (email && (c.email || !validEmail(email))) return { error: c.email ? "You already have an email on file. Message us to change it." : "That email doesn't look right." };
+  const e164 = phone ? normPhone(phone) : null;
+  if (phone && (c.phone_e164 || !e164)) return { error: c.phone_e164 ? "You already have a number on file. Message us to change it." : "That number doesn't look right. Indian numbers: 10 digits. Others: start with + and the country code." };
+  if (email && (await getClientByLogin(email))) return { error: "That email is already used by another account. Message us and we'll sort it out." };
+  if (e164 && (await getClientByLogin(e164))) return { error: "That number is already used by another account. Message us and we'll sort it out." };
+  await addClientContact(c.id, { email: email || null, e164 });
+  revalidatePath("/portal", "layout");
+  return { ok: "Saved. Thank you!", at: Date.now() };
 }

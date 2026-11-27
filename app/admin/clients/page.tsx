@@ -15,7 +15,7 @@ export default async function ClientsPage() {
   const [clients, leads, unread] = await Promise.all([listClients(), countLeads(), countUnreadForStudio()]);
   return (
     <AdminShell leadCount={leads} current="clients" clientUnread={unread} crumb="Studio desk · Client portal" title="Clients"
-      acts={<Link className="action" href="/admin/clients/new">+ New client</Link>}>
+      acts={<><Link className="back" href="/admin/clients/forms">Forms</Link><Link className="back" href="/admin/clients/settings">Onboarding settings</Link><Link className="action" href="/admin/clients/new">+ New client</Link></>}>
       <div className="content">
         {clients.length === 0 ? (
           <div className="ca-card ca-empty">

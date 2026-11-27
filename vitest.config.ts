@@ -7,6 +7,7 @@ export default defineConfig({
       "@": fileURLToPath(new URL(".", import.meta.url)),
     },
   },
+  esbuild: { jsx: "automatic" }, // .tsx under test (lib/proposal-pdf.tsx) without importing React
   test: {
     include: ["tests/**/*.test.ts", "lib/**/*.test.ts", "components/**/*.test.ts"],
     environment: "node",

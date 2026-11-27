@@ -10,6 +10,13 @@ import {
 import { PortalShell, type Tab } from "@/components/portal/shell";
 import { MessageForm, UploadForm } from "@/components/portal/forms";
 import { PayBox } from "@/components/portal/pay";
+import { ProposalDoc } from "@/components/proposal/doc";
+import { clientProposal, listComments, markViewed } from "@/lib/proposals";
+import { ProposalReview } from "@/components/portal/proposal-forms";
+import { ContactPrompt } from "@/components/portal/contact-prompt";
+import { listProjectForms } from "@/lib/forms";
+import { progress } from "@/lib/forms-core";
+import { fmtMoney, proposalNo } from "@/lib/proposals-core";
 
 export const dynamic = "force-dynamic";
 
@@ -46,14 +53,17 @@ function Empty({ title, children }: { title: string; children: React.ReactNode }
   return <div className="pui-empty"><b>{title}</b><p>{children}</p></div>;
 }
 
-export default async function ProjectPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string }> }) {
+export default async function ProjectPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string; accepted?: string }> }) {
   const c = await currentClient();
   if (!c) redirect("/portal/login");
   const { id } = await params;
   const p = await getProject(id);
   if (!p || p.client_id !== c.id) notFound();
   const sp = await searchParams;
-  const tab: Tab = (["overview", "messages", "payments", "files", "updates"] as const).find((t) => t === sp.tab) ?? "overview";
+  const [proposal, forms] = await Promise.all([clientProposal(p.id), listProjectForms(p.id)]);
+  const openForms = forms.filter((f) => f.status === "open");
+  const tab: Tab = (["overview", "proposal", "forms", "messages", "payments", "files", "updates"] as const).find((t) => t === sp.tab && (t !== "proposal" || proposal) && (t !== "forms" || forms.length > 0)) ?? "overview";
+  if (tab === "proposal" && proposal) await markViewed(proposal.id).catch(() => {});
   if (tab === "messages") await markMessagesRead(p.id, "client");
   const [projects, milestonesRaw, requests, updates, messages, files, unread, payments, paySettings] = await Promise.all([
     listProjects(c.id), listMilestones(p.id), listRequests(p.id), listUpdates(p.id, tab === "updates" ? 100 : 3),
@@ -75,7 +85,11 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
   const sums = totals(payments, p);
   const href = (t: Tab) => `/portal/p/${p.id}${t === "overview" ? "" : `?tab=${t}`}`;
   const first = c.name.split(/\s+/)[0];
-  const TITLES: Record<Tab, string> = { overview: p.title, messages: "Messages", payments: "Payments", files: "Files", updates: "Updates" };
+  const propLabel = proposal ? (proposal.status === "accepted" ? "Agreement" : "Proposal") : null;
+  const propPay = proposal?.payment_id ? payments.find((x) => x.id === proposal.payment_id) ?? null : null;
+  const reviewing = proposal?.status === "sent" && (proposal.mode === "review" || Number(proposal.prior_paid) > 0);
+  const asks = tab === "proposal" && proposal ? (await listComments(proposal.number)).filter((x) => x.author === "client") : [];
+  const TITLES: Record<Tab, string> = { overview: p.title, proposal: proposal?.status === "accepted" ? "Project Agreement" : "Your proposal", forms: "Forms", messages: "Messages", payments: "Payments", files: "Files", updates: "Updates" };
 
   const dueBanner = due.length > 0 && tab !== "payments" && (
     <Link className={`pui-duebar${due.some(isOverdue) ? " late" : ""}`} href={href("payments")}>
@@ -95,11 +109,62 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
   }
 
   return (
-    <PortalShell client={c} projects={projects} project={p} current={tab} counts={{ unread: tab === "messages" ? 0 : unread, due: due.length }}
+    <PortalShell proposalLabel={propLabel} formsOpen={forms.length ? openForms.length : undefined} client={c} projects={projects} project={p} current={tab} counts={{ unread: tab === "messages" ? 0 : unread, due: due.length }}
       crumb={tab === "overview" ? `Portal / ${c.business || c.name}` : `Portal / ${p.title}`} title={TITLES[tab]}
       acts={tab !== "messages" ? <Link className="ca-btn" href={href("messages")}>Message the studio</Link> : undefined}>
       <div className="content pui-content">
-        {dueBanner}
+        {proposal?.status === "sent" && tab !== "proposal" && (
+          <Link className="pui-duebar" href={href("proposal")}>
+            <span className="pui-duedot" aria-hidden />
+            <span><b>{Number(proposal.prior_paid) > 0 ? "Your revised agreement is ready" : proposal.version > 1 ? "Your updated proposal is ready" : "Your proposal is ready"} · {proposalNo(proposal.number)}</b><small>{fmtMoney(proposal.total, proposal.currency)} in total. {reviewing ? "Review it, then accept it or ask for changes." : `Read it, download the PDF${propPay?.status === "requested" ? " and pay the advance to get started" : ""}.`}</small></span>
+            <span className="ca-btn pri">{reviewing ? "Review →" : "View proposal →"}</span>
+          </Link>
+        )}
+        {/* the proposal banner already asks for its advance — don't say it twice */}
+        {tab !== "proposal" && !(proposal?.status === "sent" && due.length === 1 && due[0].id === propPay?.id) && dueBanner}
+
+        {tab === "overview" && !c.email && <ContactPrompt need="email" />}
+        {openForms.length > 0 && tab !== "forms" && (
+          <Link className="pui-duebar" href={`/portal/forms/${openForms[0].id}`}>
+            <span className="pui-duedot" aria-hidden />
+            <span><b>We need a few details · {openForms[0].title}</b><small>About 10 minutes. You can save it and finish later.</small></span>
+            <span className="ca-btn pri">Fill in →</span>
+          </Link>
+        )}
+
+        {tab === "forms" && (
+          <section className="ca-card">
+            <ul className="ca-list">
+              {forms.map((f) => { const g = progress(f.fields, f.answers); return (
+                <li key={f.id}><Link href={`/portal/forms/${f.id}`}><b>{f.title}</b></Link>
+                  <small>{f.status === "submitted" ? `✓ Sent to the studio ${fmtDay(f.submitted_at)}` : `To fill in · ${g.done} of ${g.total} answered`}</small></li>
+              ); })}
+            </ul>
+          </section>
+        )}
+
+        {tab === "proposal" && proposal && (
+          <div className="pui-proposal">
+            {sp.accepted && proposal.status === "accepted" && <p className="ca-ok" role="status">Thank you, it&apos;s accepted! A copy is on its way to you{propPay?.status === "requested" ? `. Pay the advance of ${fmtMoney(propPay.amount, propPay.currency)} to get started.` : "."}</p>}
+            <section className="ca-card pui-proposal-bar">
+              <span className="ca-sub">{proposal.status === "accepted" ? "Accepted. This is your Project Agreement." : reviewing ? "Read it through, then accept it below or ask for changes." : propPay?.status === "requested" ? `Paying the advance of ${fmtMoney(propPay.amount, propPay.currency)} confirms you accept it and starts the work.` : "Questions or changes? Message us and we'll update it."}</span>
+              <span className="ca-row">
+                <a className="ca-btn" href={`/portal/proposals/${proposal.id}/pdf`} target="_blank" rel="noreferrer">Download PDF</a>
+                {proposal.status === "sent" && !reviewing && <Link className="ca-btn" href={href("messages")}>Ask for changes</Link>}
+                {propPay?.status === "requested" && <Link className="ca-btn pri" href={href("payments")}>Pay advance · {fmtMoney(propPay.amount, propPay.currency)}</Link>}
+              </span>
+            </section>
+            <ProposalDoc f={{ ...proposal, total: Number(proposal.total), advance_amount: Number(proposal.advance_amount), prior_paid: Number(proposal.prior_paid) }} party={{ clientName: c.name, business: c.business, projectTitle: p.title }}
+              meta={{ number: proposal.number, version: proposal.version, status: proposal.status, date: proposal.sent_at, accepted_at: proposal.accepted_at, accepted_via: proposal.accepted_via, accepted_name: proposal.accepted_name }} />
+            {asks.length > 0 && (
+              <section className="ca-card">
+                <h2>Your change requests</h2>
+                {asks.map((x) => <div key={x.id} className="ca-msg me"><p>{x.body}</p><small>On version {x.version} · {fmtDay(x.created_at)}{x.resolved_at ? " · handled" : " · we're on it"}</small></div>)}
+              </section>
+            )}
+            {reviewing && <ProposalReview id={proposal.id} name={c.name} revised={Number(proposal.prior_paid) > 0} />}
+          </div>
+        )}
 
         {tab === "overview" && (<>
           <section className="ca-card">

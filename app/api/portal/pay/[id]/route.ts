@@ -8,7 +8,7 @@ import { confirmPayment } from "@/lib/payment-events";
 export const dynamic = "force-dynamic";
 
 /** The signed-in client's own, still-unpaid request — or an error response. */
-async function own(id: string): Promise<{ pay: Payment; title: string; name: string; email: string; phone: string | null } | NextResponse> {
+async function own(id: string): Promise<{ pay: Payment; title: string; name: string; email: string | null; phone: string | null } | NextResponse> {
   const c = await currentClient();
   if (!c) return NextResponse.json({ ok: false, error: "Please log in again." }, { status: 401 });
   const pay = await getPayment(id);

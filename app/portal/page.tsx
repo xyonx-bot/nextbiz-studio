@@ -25,7 +25,7 @@ export default async function PortalHome({ searchParams }: { searchParams: Promi
             <p className="ca-sub">Everything about your project lives here: where it stands, our updates, messages, files and payments.</p>
             <ul className="ca-kv">
               <li><span>Next time</span><b>nextbizstudio.com/portal</b></li>
-              <li><span>Log in with</span><b>Your email · we send a 6-digit code to {c.email}</b></li>
+              <li><span>Log in with</span><b>{c.email ? `Your email · we send a 6-digit code to ${c.email}` : "Your WhatsApp number · we send a 6-digit code on WhatsApp"}</b></li>
               <li><span>Prefer a password?</span><b><Link href="/portal/account">Set one in Account</Link></b></li>
             </ul>
           </section>

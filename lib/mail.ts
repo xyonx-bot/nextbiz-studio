@@ -10,7 +10,7 @@ import { getPool } from "./db";
 import { renderEmail, type ThemeId } from "./email-templates";
 import { getEmailSettings } from "./settings";
 
-export type MailKind = "lead_ack" | "lead_alert" | "compose" | "test" | "portal_code" | "portal_invite" | "portal_notify" | "portal_alert";
+export type MailKind = "lead_ack" | "lead_alert" | "compose" | "test" | "portal_code" | "portal_invite" | "portal_notify" | "portal_alert" | "portal_welcome" | "proposal" | "form";
 export interface Mail {
   to: string; subject: string; html: string; text: string; kind: MailKind;
   leadId?: string | null; clientId?: string | null; theme?: ThemeId | null;

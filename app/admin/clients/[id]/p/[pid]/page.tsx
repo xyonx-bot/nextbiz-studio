@@ -12,6 +12,11 @@ import { FileForm, ProjectEditForm, ReplyForm, UpdateForm } from "@/components/a
 import { deleteThingAction, milestoneAction, paymentOpAction, requestAction } from "../../../actions";
 import { StageMover } from "@/components/admin/stage-mover";
 import { MarkPaidButton, ProjectValueForm, RecordPaymentForm, RequestPaymentForm } from "@/components/admin/payment-forms";
+import { currentProposal } from "@/lib/proposals";
+import { listProjectForms } from "@/lib/forms";
+import { progress } from "@/lib/forms-core";
+import { STATUS_LABEL, fmtMoney, proposalNo } from "@/lib/proposals-core";
+import { createProposalAction } from "../../../proposal-actions";
 import { VIA_LABEL, isOverdue, listPayments, money, payRef, rzpOn, rzpTestMode, stageBlockedBy, totals } from "@/lib/payments";
 
 export const dynamic = "force-dynamic";
@@ -30,6 +35,7 @@ export default async function AdminProjectPage({ params, searchParams }: { param
   const [milestones, requests, updates, messages, files, leads, unread, payments] = await Promise.all([
     listMilestones(p.id), listRequests(p.id), listUpdates(p.id, 20), listMessages(p.id), listFiles(p.id), countLeads(), countUnreadForStudio(), listPayments(p.id),
   ]);
+  const [pr, forms] = await Promise.all([currentProposal(p.id), listProjectForms(p.id)]);
   const held = (await searchParams).held;
   const heldBy = held ? payments.find((x) => x.id === held && x.status === "requested") : null;
   const sums = totals(payments, p);
@@ -40,6 +46,35 @@ export default async function AdminProjectPage({ params, searchParams }: { param
     <AdminShell leadCount={leads} current="clients" clientUnread={unread} crumb={`Clients · ${c.name}`} title={p.title}
       acts={<><Link className="back" href={`/admin/clients/${c.id}`}>← {c.name}</Link></>}>
       <div className="content">
+        <section className="ca-card">
+          <div className="ca-row ca-between"><h2>{pr?.status === "accepted" ? "Project Agreement" : "Proposal"}</h2>
+            {pr && <span className={`ca-tag ${pr.status === "accepted" ? "ok" : pr.status === "draft" ? "off" : ""}`}>{STATUS_LABEL[pr.status]}</span>}</div>
+          {pr ? (
+            <div className="ca-row ca-between">
+              <span className="ca-sub"><b>{proposalNo(pr.number)}{pr.version > 1 ? ` v${pr.version}` : ""}</b> · {pr.title} · {fmtMoney(Number(pr.total), pr.currency)}{Number(pr.advance_amount) > 0 ? ` · advance ${fmtMoney(Number(pr.advance_amount), pr.currency)}` : ""}{pr.viewed_at ? " · opened by the client" : ""}</span>
+              <Link className={`ca-btn${pr.status === "draft" ? " pri" : ""}`} href={`/admin/clients/${c.id}/p/${p.id}/proposal`}>{pr.status === "draft" ? "Continue editing" : "Open"}</Link>
+            </div>
+          ) : (
+            <div className="ca-row ca-between">
+              <span className="ca-sub">Features, price and terms in one document. Sending it also asks for the advance.</span>
+              <form action={createProposalAction}><input type="hidden" name="project" value={p.id} /><button className="ca-btn pri" type="submit">Create proposal</button></form>
+            </div>
+          )}
+        </section>
+
+        <section className="ca-card">
+          <div className="ca-row ca-between"><h2>Project details forms {forms.length ? <em>{forms.length}</em> : null}</h2>
+            <Link className="ca-btn" href={`/admin/clients/${c.id}/p/${p.id}/forms/new`}>Send a form</Link></div>
+          {forms.length === 0 ? <p className="ca-sub">Ask for their logo, photos, colours and content in one go. Answers and files land here.</p> : (
+            <ul className="ca-list">
+              {forms.map((f) => { const g = progress(f.fields, f.answers); return (
+                <li key={f.id}><Link href={`/admin/clients/${c.id}/p/${p.id}/forms/${f.id}`}><b>{f.title}</b></Link>
+                  <small>{f.status === "submitted" ? "✓ Submitted" : `Waiting · ${g.done}/${g.total} answered`}</small></li>
+              ); })}
+            </ul>
+          )}
+        </section>
+
         <section className="ca-card">
           <div className="ca-row ca-between"><h2>Stage</h2><span className="ca-sub">Moves one step at a time, after you confirm.</span></div>
           {heldBy && <p className="ca-err" role="alert">Can&apos;t move yet: “{heldBy.label}” ({money(heldBy.amount, heldBy.currency)}) is unpaid and holds this stage. Mark it paid or cancel it first.</p>}
