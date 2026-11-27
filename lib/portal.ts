@@ -12,6 +12,7 @@ import { createHmac, randomBytes, randomInt, scrypt as scryptCb, timingSafeEqual
 import { promisify } from "node:util";
 import { cookies, headers } from "next/headers";
 import { getPool } from "./db";
+import { fmtPhone, normPhone } from "./phone";
 
 const scrypt = promisify(scryptCb) as (pw: string, salt: string, len: number) => Promise<Buffer>;
 
@@ -27,11 +28,13 @@ export const isStage = (v: string): v is Stage => STAGES.some((s) => s.id === v)
 
 export const FILE_MAX_BYTES = 7 * 1024 * 1024;
 const COOKIE = "nbs_client";
-const SESSION_DAYS = 30;
+const SESSION_DAYS = 90; // long sessions: fewer logins, fewer paid WhatsApp codes
 
 /* ── types ── */
+export type Channel = "email" | "whatsapp" | "both";
 export interface Client {
-  id: string; name: string; business: string | null; email: string; phone: string | null; lead_id: string | null;
+  id: string; name: string; business: string | null; email: string | null; phone: string | null; lead_id: string | null;
+  /** WhatsApp number, E.164 digits without "+" (lib/phone.ts) */ phone_e164: string | null; channel: Channel;
   portal_enabled: boolean; has_password: boolean; invited_at: string | null; last_seen_at: string | null; created_at: string;
 }
 export interface Project { id: string; client_id: string; title: string; stage: Stage; summary: string | null; plan: unknown; created_at: string; updated_at: string; value_amount?: string | number | null; value_currency?: string }
@@ -41,7 +44,7 @@ export interface FileRow { id: string; name: string; kind: "file" | "link"; url:
 export interface UpdateRow { id: string; body: string; created_at: string; file: FileRow | null }
 export interface MessageRow { id: string; sender: "client" | "studio"; body: string; created_at: string; read_by_client: boolean; read_by_studio: boolean; file: FileRow | null }
 
-const CLIENT_COLS = `id, name, business, email, phone, lead_id, portal_enabled, (password_hash IS NOT NULL) AS has_password, invited_at, last_seen_at, created_at`;
+const CLIENT_COLS = `id, name, business, email, phone, phone_e164, channel, lead_id, portal_enabled, (password_hash IS NOT NULL) AS has_password, invited_at, last_seen_at, created_at`;
 const FILE_COLS = `id, name, kind, url, mime, size_bytes, uploaded_by, created_at`;
 
 /* ── hashing ── */
@@ -69,7 +72,7 @@ export async function checkPassword(pw: string, stored: string): Promise<boolean
 /* ── clients ── */
 export async function listClients(): Promise<(Client & { projects: number; unread: number; stage: Stage | null })[]> {
   const { rows } = await getPool().query(
-    `SELECT c.id, c.name, c.business, c.email, c.phone, c.lead_id, c.portal_enabled, (c.password_hash IS NOT NULL) AS has_password, c.invited_at, c.last_seen_at, c.created_at,
+    `SELECT c.id, c.name, c.business, c.email, c.phone, c.phone_e164, c.channel, c.lead_id, c.portal_enabled, (c.password_hash IS NOT NULL) AS has_password, c.invited_at, c.last_seen_at, c.created_at,
        (SELECT count(*)::int FROM client_projects p WHERE p.client_id = c.id) AS projects,
        (SELECT count(*)::int FROM project_messages m JOIN client_projects p ON p.id = m.project_id
           WHERE p.client_id = c.id AND m.sender = 'client' AND NOT m.read_by_studio) AS unread,
@@ -94,15 +97,45 @@ export async function getClientByLead(leadId: string): Promise<Client | null> {
   const { rows } = await getPool().query(`SELECT ${CLIENT_COLS} FROM clients WHERE lead_id = $1 LIMIT 1`, [leadId]);
   return rows[0] ?? null;
 }
-export async function createClient(input: { name: string; business?: string | null; email: string; phone?: string | null; leadId?: string | null }): Promise<Client> {
+export async function getClientByPhone(e164: string): Promise<(Client & { password_hash: string | null }) | null> {
+  if (!/^\d{8,15}$/.test(e164)) return null;
+  const { rows } = await getPool().query(`SELECT ${CLIENT_COLS}, password_hash FROM clients WHERE phone_e164 = $1`, [e164]);
+  return rows[0] ?? null;
+}
+/** Log in with an email or a WhatsApp number. */
+export async function getClientByLogin(id: string): Promise<(Client & { password_hash: string | null }) | null> {
+  if (id.includes("@")) return getClientByEmail(id);
+  const e = normPhone(id);
+  return e ? getClientByPhone(e) : null;
+}
+/** "asha@x.com" / "WhatsApp +91 98765 43210" — how the studio sees where messages go. */
+export const reachLabel = (c: Pick<Client, "email" | "phone_e164">) => c.email ?? (c.phone_e164 ? `WhatsApp ${fmtPhone(c.phone_e164)}` : "no contact");
+export const isChannel = (v: string): v is Channel => v === "email" || v === "whatsapp" || v === "both";
+type ClientInput = { name: string; business?: string | null; email: string | null; phone?: string | null; channel?: Channel };
+/** Contact fields as stored: email lower-cased or null; the typed phone kept as written, plus its E.164 form. */
+const contact = (i: ClientInput) => {
+  const e164 = normPhone(i.phone);
+  const email = i.email?.trim() ? normEmail(i.email) : null;
+  return { email, phone: i.phone?.trim() || null, e164, channel: i.channel ?? (email ? (e164 ? "both" : "email") : "whatsapp") };
+};
+export async function createClient(input: ClientInput & { leadId?: string | null }): Promise<Client> {
+  const k = contact(input);
   const { rows } = await getPool().query(
-    `INSERT INTO clients (name, business, email, phone, lead_id) VALUES ($1, $2, $3, $4, $5) RETURNING ${CLIENT_COLS}`,
-    [input.name.trim(), input.business?.trim() || null, normEmail(input.email), input.phone?.trim() || null, input.leadId ?? null]);
+    `INSERT INTO clients (name, business, email, phone, phone_e164, channel, lead_id) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING ${CLIENT_COLS}`,
+    [input.name.trim(), input.business?.trim() || null, k.email, k.phone, k.e164, k.channel, input.leadId ?? null]);
   return rows[0];
 }
-export async function updateClient(id: string, input: { name: string; business?: string | null; email: string; phone?: string | null }) {
-  await getPool().query(`UPDATE clients SET name = $2, business = $3, email = $4, phone = $5 WHERE id = $1`,
-    [id, input.name.trim(), input.business?.trim() || null, normEmail(input.email), input.phone?.trim() || null]);
+export async function updateClient(id: string, input: ClientInput) {
+  const k = contact(input);
+  await getPool().query(`UPDATE clients SET name = $2, business = $3, email = $4, phone = $5, phone_e164 = $6, channel = $7 WHERE id = $1`,
+    [id, input.name.trim(), input.business?.trim() || null, k.email, k.phone, k.e164, k.channel]);
+}
+/** The client adds what's missing from the portal (never overwrites an existing email or number). */
+export async function addClientContact(id: string, add: { email?: string | null; e164?: string | null }) {
+  await getPool().query(
+    `UPDATE clients SET email = COALESCE(email, $2), phone_e164 = COALESCE(phone_e164, $3), phone = COALESCE(phone, $4),
+            channel = CASE WHEN channel <> 'both' AND (email IS NOT NULL OR $2 IS NOT NULL) AND (phone_e164 IS NOT NULL OR $3 IS NOT NULL) THEN 'both' ELSE channel END
+      WHERE id = $1`, [id, add.email ? normEmail(add.email) : null, add.e164 ?? null, add.e164 ? fmtPhone(add.e164) : null]);
 }
 export async function setPortalEnabled(id: string, on: boolean) {
   await getPool().query(`UPDATE clients SET portal_enabled = $2 WHERE id = $1`, [id, on]);
@@ -125,9 +158,9 @@ export async function issueLoginCode(clientId: string): Promise<string | null> {
     [clientId, hashToken(`${clientId}:${code}`)]);
   return code;
 }
-/** Check a code for an email. Each wrong try counts; after 5 the code is dead. */
-export async function verifyLoginCode(email: string, code: string): Promise<Client | null> {
-  const c = await getClientByEmail(email);
+/** Check a code for an email or WhatsApp number. Each wrong try counts; after 5 the code is dead. */
+export async function verifyLoginCode(login: string, code: string): Promise<Client | null> {
+  const c = await getClientByLogin(login);
   if (!c || !c.portal_enabled || !/^\d{6}$/.test(code.trim())) return null;
   const db = getPool();
   const { rows } = await db.query(
@@ -159,8 +192,8 @@ export async function consumeLoginLink(token: string): Promise<Client | null> {
   const c = await getClient(rows[0].client_id);
   return c && c.portal_enabled ? c : null;
 }
-export async function verifyPasswordLogin(email: string, pw: string): Promise<Client | null> {
-  const c = await getClientByEmail(email);
+export async function verifyPasswordLogin(login: string, pw: string): Promise<Client | null> {
+  const c = await getClientByLogin(login);
   if (!c || !c.portal_enabled || !c.password_hash) { await hashPassword(pw); return null; } // same work either way
   return (await checkPassword(pw, c.password_hash)) ? c : null;
 }

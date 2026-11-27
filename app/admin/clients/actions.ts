@@ -5,16 +5,18 @@ import { revalidatePath } from "next/cache";
 import { isAuthenticated } from "@/lib/auth";
 import { addSystemNote, getLead, moveLeadStatus } from "@/lib/db";
 import {
-  FILE_MAX_BYTES, addFile, addLink, addMessage, addMilestone, addRequest, addUpdate, createClient, createProject,
+  FILE_MAX_BYTES, addFile, getClientByPhone, isChannel, reachLabel, type Channel, addLink, addMessage, addMilestone, addRequest, addUpdate, createClient, createProject,
   deleteFile, deleteMilestone, deleteRequest, deleteUpdate, getClient, getClientByEmail, getProject, isStage,
   issueLoginLink, markInvited, setMilestoneDone, setPortalEnabled, setRequestDone, siteUrl, updateClient, updateProject,
 } from "@/lib/portal";
-import { notifyClient, sendInvite } from "@/lib/portal-notify";
+import { notifyClient, sendInvite, sendWelcome } from "@/lib/portal-notify";
 import {
   cancelPayment, createPayment, deletePayment, getPayment, isCurrency, listPayments, reopenPayment, savePaymentSettings, setProjectValue,
   stageBlockedBy, toMinor, money, PAYMENT_DEFAULTS, type PaymentSettings,
 } from "@/lib/payments";
 import { announceRequest, confirmPayment } from "@/lib/payment-events";
+import { getProposalSettings, unacceptByPayment } from "@/lib/proposals";
+import { normPhone } from "@/lib/phone";
 
 async function guard() { if (!(await isAuthenticated())) redirect("/admin/login"); }
 const s = (fd: FormData, k: string, max = 200) => String(fd.get(k) ?? "").trim().slice(0, max);
@@ -23,17 +25,35 @@ const day = (v: string) => (/^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
 
 export type FormState = { error?: string; ok?: string; link?: string; at?: number } | null;
 
+/** Email and/or WhatsApp number from a client form: at least one, valid, and not used by another client. */
+async function contactFrom(fd: FormData, selfId?: string): Promise<{ email: string | null; phone: string | null; channel: Channel | undefined } | { error: string }> {
+  const email = s(fd, "email", 160), phone = s(fd, "phone", 30), ch = s(fd, "channel", 10);
+  if (email && !validEmail(email)) return { error: "That email doesn't look right." };
+  const e164 = phone ? normPhone(phone) : null;
+  if (phone && !e164) return { error: "That WhatsApp number doesn't look right. Indian numbers: 10 digits. Others: start with + and the country code." };
+  if (!email && !e164) return { error: "Add an email or a WhatsApp number — the client logs in with it." };
+  const byEmail = email ? await getClientByEmail(email) : null;
+  if (byEmail && byEmail.id !== selfId) return { error: "Another client already uses that email." };
+  const byPhone = e164 ? await getClientByPhone(e164) : null;
+  if (byPhone && byPhone.id !== selfId) return { error: "Another client already uses that WhatsApp number." };
+  const channel = isChannel(ch) ? ch : undefined;
+  if (channel === "whatsapp" && !e164) return { error: "Add their WhatsApp number to send updates on WhatsApp." };
+  if (channel === "email" && !email) return { error: "Add their email to send updates by email." };
+  if (channel === "both" && !(email && e164)) return { error: "“Both” needs an email and a WhatsApp number." };
+  return { email: email || null, phone: phone || null, channel };
+}
+
 /** New client (by hand, or from a lead) + their first project, and optionally the invite email. */
 export async function createClientAction(_prev: FormState, fd: FormData): Promise<FormState> {
   await guard();
   const name = s(fd, "name", 120), email = s(fd, "email", 160), title = s(fd, "project", 160);
   if (name.length < 2) return { error: "Add the client's name." };
-  if (!validEmail(email)) return { error: "Add a valid login email — the client logs in with it." };
+  const k = await contactFrom(fd);
+  if ("error" in k) return k;
   if (!title) return { error: "Name the first project (you can rename it later)." };
-  if (await getClientByEmail(email)) return { error: "A client with that email already exists." };
   const leadId = s(fd, "lead", 40) || null;
   const lead = leadId ? await getLead(leadId) : null;
-  const c = await createClient({ name, email, business: s(fd, "business", 120), phone: s(fd, "phone", 30), leadId: lead?.id ?? null });
+  const c = await createClient({ name, email: k.email, business: s(fd, "business", 120), phone: k.phone, channel: k.channel, leadId: lead?.id ?? null });
   const plan = lead && fd.get("copyPlan") === "on" ? (lead as unknown as { plan?: unknown }).plan ?? null : null;
   const summary = lead && fd.get("copyPlan") === "on" ? lead.message.slice(0, 1500) : null;
   const p = await createProject(c.id, title, plan, summary);
@@ -41,22 +61,19 @@ export async function createClientAction(_prev: FormState, fd: FormData): Promis
     await addSystemNote(lead.id, `Became a client — ${title}`).catch(() => {});
     if (lead.status !== "won") await moveLeadStatus(lead.id, "won").catch(() => {});
   }
-  if (fd.get("invite") === "on") {
-    const token = await issueLoginLink(c.id, 24 * 7);
-    await sendInvite(c, token, p.title);
-    await markInvited(c.id);
-  }
+  // the automatic welcome: thank you + "your proposal is coming shortly" + portal login button
+  const sent = fd.get("welcome") === "on" ? await sendWelcome(c, p, (await getProposalSettings()).welcome, true) : null;
   revalidatePath("/admin/clients");
-  redirect(`/admin/clients/${c.id}?created=1`);
+  redirect(`/admin/clients/${c.id}?created=1${sent && !sent.ok ? "&welcome=failed" : ""}`);
 }
 
 export async function updateClientAction(_prev: FormState, fd: FormData): Promise<FormState> {
   await guard();
-  const id = s(fd, "id", 40), name = s(fd, "name", 120), email = s(fd, "email", 160);
-  if (name.length < 2 || !validEmail(email)) return { error: "Name and a valid email are needed." };
-  const other = await getClientByEmail(email);
-  if (other && other.id !== id) return { error: "Another client already uses that email." };
-  await updateClient(id, { name, email, business: s(fd, "business", 120), phone: s(fd, "phone", 30) });
+  const id = s(fd, "id", 40), name = s(fd, "name", 120);
+  if (name.length < 2) return { error: "Add the client's name." };
+  const k = await contactFrom(fd, id);
+  if ("error" in k) return k;
+  await updateClient(id, { name, email: k.email, business: s(fd, "business", 120), phone: k.phone, channel: k.channel });
   revalidatePath(`/admin/clients/${id}`);
   return { ok: "Saved.", at: Date.now() };
 }
@@ -71,7 +88,7 @@ export async function sendInviteAction(_prev: FormState, fd: FormData): Promise<
   const r = await sendInvite(c, token);
   await markInvited(c.id);
   revalidatePath(`/admin/clients/${c.id}`);
-  return r.ok ? { ok: `Invite sent to ${c.email}.`, at: Date.now() } : { error: `The email didn't go out (${"error" in r ? r.error : "unknown"}). Copy a login link instead and send it on WhatsApp.` };
+  return r.ok ? { ok: `Invite sent to ${reachLabel(c)}.`, at: Date.now() } : { error: `The email didn't go out (${"error" in r ? r.error : "unknown"}). Copy a login link instead and send it on WhatsApp.` };
 }
 
 /** A one-time login link (24 hours) to send yourself — works even if email is down. */
@@ -254,7 +271,7 @@ export async function paymentOpAction(fd: FormData) {
   const op = s(fd, "op", 10);
   if (op === "paid") await confirmPayment(pay.id, { via: s(fd, "via", 20) || "bank", ref: s(fd, "ref", 120) || null, paidOn: day(s(fd, "on", 10)), ping: false, receipt: fd.get("receipt") === "on" });
   if (op === "cancel") await cancelPayment(pay.id, p.id);
-  if (op === "reopen") await reopenPayment(pay.id, p.id);
+  if (op === "reopen") { await reopenPayment(pay.id, p.id); await unacceptByPayment(pay.id).catch(() => {}); }
   if (op === "delete") await deletePayment(pay.id, p.id);
   revalidatePath(path);
 }

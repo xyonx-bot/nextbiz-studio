@@ -16,14 +16,15 @@ export function LoginForm({ expired }: { expired?: boolean }) {
   const [pwState, pwLogin, pwBusy] = useActionState<LoginState, FormData>(passwordLoginAction, null);
   const onCode = mode === "code" && codeState?.step === "code";
   const email = verifyState?.email ?? codeState?.email ?? pwState?.email ?? "";
-  const step = mode === "password" ? "Email + password" : onCode ? "Step 2 of 2 · Code" : "Step 1 of 2 · Email";
+  const step = mode === "password" ? "Password" : onCode ? "Step 2 of 2 · Code" : "Step 1 of 2 · Email or WhatsApp";
+  const viaWa = onCode && codeState?.via === "whatsapp";
 
   const head = (
     <div className="lc-head">
       <span className="micro"><span className="dot" /> Client portal · {step}</span>
-      <h1>{onCode ? <>Check your<br />email.</> : <>Sign in to<br />your project.</>}</h1>
+      <h1>{onCode ? <>Check your<br />{viaWa ? "WhatsApp" : "email"}.</> : <>Sign in to<br />your project.</>}</h1>
       <p className="lc-sub">
-        {onCode ? codeState?.note : mode === "password" ? "Use the password you set in your portal's Account page." : "Enter the email we invited you with. We'll send a 6-digit code, no password needed."}
+        {onCode ? codeState?.note : mode === "password" ? "Use the password you set in your portal's Account page." : "Enter your email or WhatsApp number. We'll send a 6-digit code, no password needed."}
       </p>
     </div>
   );
@@ -37,8 +38,8 @@ export function LoginForm({ expired }: { expired?: boolean }) {
       {mode === "code" && !onCode && (
         <form action={askCode}>
           <div className={`lrow${codeState?.error ? " err" : ""}`}>
-            <label htmlFor="pl-email">Email</label>
-            <div className="field"><input id="pl-email" name="email" type="email" autoComplete="email" required defaultValue={email} autoFocus placeholder="you@business.com" /></div>
+            <label htmlFor="pl-email">Email or WhatsApp number</label>
+            <div className="field"><input id="pl-email" name="email" type="text" autoComplete="username" required defaultValue={email} autoFocus placeholder="you@business.com or 98765 43210" /></div>
             {err(codeState?.error)}
           </div>
           <div className="lc-foot"><button className="action" type="submit" disabled={asking}>{asking ? "Sending…" : <>Send me a code <Arrow /></>}</button></div>
@@ -55,7 +56,7 @@ export function LoginForm({ expired }: { expired?: boolean }) {
           </div>
           <div className="lc-foot">
             <button className="action" type="submit" disabled={verifying}>{verifying ? "Checking…" : <>Sign in <Arrow /></>}</button>
-            <p className="lc-note">No email? Check spam, or <button type="button" className="pui-lnk" onClick={() => location.reload()}>send a new code</button>.</p>
+            <p className="lc-note">{viaWa ? "Nothing on WhatsApp? Wait a minute, or" : "No email? Check spam, or"} <button type="button" className="pui-lnk" onClick={() => location.reload()}>send a new code</button>.</p>
           </div>
         </form>
       )}
@@ -63,8 +64,8 @@ export function LoginForm({ expired }: { expired?: boolean }) {
       {mode === "password" && (
         <form action={pwLogin}>
           <div className="lrow">
-            <label htmlFor="pl-pemail">Email</label>
-            <div className="field"><input id="pl-pemail" name="email" type="email" autoComplete="email" required defaultValue={email} autoFocus placeholder="you@business.com" /></div>
+            <label htmlFor="pl-pemail">Email or WhatsApp number</label>
+            <div className="field"><input id="pl-pemail" name="email" type="text" autoComplete="username" required defaultValue={email} autoFocus placeholder="you@business.com or 98765 43210" /></div>
           </div>
           <div className={`lrow${pwState?.error ? " err" : ""}`}>
             <label htmlFor="pl-pass">Password</label>

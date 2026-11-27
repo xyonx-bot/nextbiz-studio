@@ -5,6 +5,9 @@
 import { addMessage, getClient, getProject } from "./portal";
 import { markPaid, money, payRef, VIA_LABEL, type Payment } from "./payments";
 import { notifyClient, notifyStudio } from "./portal-notify";
+import { acceptByPayment, proposalByPayment } from "./proposals";
+import { autoSendForm } from "./form-flow";
+import { docKind, proposalNo } from "./proposals-core";
 
 /** A new request: a line in the project chat + an email to the client. */
 export async function announceRequest(pay: Payment, notify: boolean) {
@@ -14,7 +17,7 @@ export async function announceRequest(pay: Payment, notify: boolean) {
   const due = pay.due_on ? ` Due by ${new Date(`${pay.due_on}T00:00:00+05:30`).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}.` : "";
   const line = `Payment request: ${pay.label} · ${money(pay.amount, pay.currency)}.${due} You can pay from the Payments tab.${pay.note ? `\n${pay.note}` : ""}`;
   await addMessage(p.id, "studio", line, null).catch(() => {});
-  if (notify && c) await notifyClient(c, p, "payment", `We've requested ${money(pay.amount, pay.currency)} for “${pay.label}”.${due}${pay.note ? `\n\n${pay.note}` : ""}\n\nReference: ${payRef(pay)}`).catch(() => {});
+  if (notify && c) await notifyClient(c, p, "payment", `We've requested ${money(pay.amount, pay.currency)} for “${pay.label}”.${due}${pay.note ? `\n\n${pay.note}` : ""}\n\nReference: ${payRef(pay)}`, money(pay.amount, pay.currency)).catch(() => {});
 }
 
 /** Mark paid (idempotent) and, the first time only: chat line, studio ping, client receipt. */
@@ -28,7 +31,13 @@ export async function confirmPayment(paymentId: string, how: { via: string; ref?
     const via = VIA_LABEL[pay.paid_via ?? ""] ?? pay.paid_via ?? "";
     await addMessage(p.id, "studio", `Payment received: ${pay.label} · ${amt}${via ? ` via ${via}` : ""}. Thank you!`, null).catch(() => {});
     if (how.ping !== false) await notifyStudio(c, p, "payment", `${amt} for “${pay.label}”${via ? ` via ${via}` : ""}${pay.paid_ref ? ` (ref ${pay.paid_ref})` : ""}`).catch(() => {});
-    if (how.receipt !== false) await notifyClient(c, p, "receipt", `We've received ${amt} for “${pay.label}” on ${p.title}.${pay.paid_ref ? `\nPayment reference: ${pay.paid_ref}` : ""}`).catch(() => {});
+    // the advance on a sent proposal: paying it accepts the proposal (it becomes the Project Agreement)
+    const accepted = await acceptByPayment(pay.id).catch(() => null);
+    if (accepted) await addMessage(p.id, "studio", `${proposalNo(accepted.number)} is accepted — it's now your ${docKind("accepted")}. You'll find it in the Proposal tab. We'll be in touch about the next steps.`, null).catch(() => {});
+    const agreed = accepted ? `\n\nThis payment also confirms your acceptance of proposal ${proposalNo(accepted.number)}, which is now your ${docKind("accepted")}.` : "";
+    // the proposal's advance is in: send the "Project details" form (once, if one is set)
+    if (accepted || (await proposalByPayment(pay.id).catch(() => null))) await autoSendForm(p, c);
+    if (how.receipt !== false) await notifyClient(c, p, "receipt", `We've received ${amt} for “${pay.label}” on ${p.title}.${pay.paid_ref ? `\nPayment reference: ${pay.paid_ref}` : ""}${agreed}`, amt).catch(() => {});
   }
   return pay;
 }

@@ -13,7 +13,7 @@ function useReset(state: FormState) {
 }
 const Msg = ({ s }: { s: FormState }) => (s?.error ? <p className="ca-err" role="alert">{s.error}</p> : s?.ok ? <p className="ca-ok" role="status">{s.ok}</p> : null);
 
-export function NewClientForm({ lead }: { lead?: { id: string; name: string; email: string; phone: string; service: string; hasPlan: boolean } }) {
+export function NewClientForm({ lead, welcome = true }: { lead?: { id: string; name: string; email: string; phone: string; service: string; hasPlan: boolean }; welcome?: boolean }) {
   const [state, act, busy] = useActionState<FormState, FormData>(createClientAction, null);
   return (
     <form action={act} className="ca-form">
@@ -23,20 +23,37 @@ export function NewClientForm({ lead }: { lead?: { id: string; name: string; ema
         <label className="ca-f"><span>Business <small>optional</small></span><input name="business" autoComplete="off" /></label>
       </div>
       <div className="ca-two">
-        <label className="ca-f"><span>Login email</span><input name="email" type="email" required defaultValue={lead?.email} autoComplete="off" /><small>They log in with this. Codes and invites go here.</small></label>
-        <label className="ca-f"><span>WhatsApp / phone <small>optional</small></span><input name="phone" defaultValue={lead?.phone} autoComplete="off" /></label>
+        <label className="ca-f"><span>Email</span><input name="email" type="email" defaultValue={lead?.email} autoComplete="off" /><small>Login codes, the proposal and receipts go here.</small></label>
+        <label className="ca-f"><span>WhatsApp number</span><input name="phone" defaultValue={lead?.phone} autoComplete="off" placeholder="98765 43210" /><small>Indian numbers as typed; others with +country code.</small></label>
+      </div>
+      <p className="ca-sub">Email, WhatsApp number or both. Clients added by phone are asked for an email in their portal, and the other way round.</p>
+      <div className="ca-two">
+        <ChannelPick />
       </div>
       <label className="ca-f"><span>First project</span><input name="project" required defaultValue={lead?.service ? `${lead.service}` : ""} placeholder="e.g. Mellowmoon online store" /></label>
       {lead && <label className="ca-check"><input type="checkbox" name="copyPlan" defaultChecked /> Copy the enquiry{lead.hasPlan ? " and their planner plan" : ""} into the project</label>}
-      <label className="ca-check"><input type="checkbox" name="invite" defaultChecked /> Email the invite now (a login link that works for 7 days)</label>
+      <label className="ca-check"><input type="checkbox" name="welcome" defaultChecked={welcome} /> Send the welcome email now (thank you, your proposal is coming, and a portal login link for 7 days)</label>
       <Msg s={state} />
       <div className="ca-row"><button className="ca-btn pri" type="submit" disabled={busy}>{busy ? "Creating…" : "Create client"}</button><a className="ca-btn" href="/admin/clients">Cancel</a></div>
-      <p className="ca-sub">No email? Untick the invite. On the next page you can copy a login link to send on WhatsApp.</p>
+      <p className="ca-sub">No email? Untick the welcome email. On the next page you can copy a login link to send on WhatsApp.</p>
     </form>
   );
 }
 
-export function ClientEditForm({ c }: { c: { id: string; name: string; business: string | null; email: string; phone: string | null } }) {
+/** Where updates go. WhatsApp costs per message, so it's used for the key moments only (proposal, payments, forms). */
+function ChannelPick({ value }: { value?: string }) {
+  return (
+    <label className="ca-f"><span>Send updates by</span>
+      <select name="channel" defaultValue={value ?? "auto"}>
+        {!value && <option value="auto">Whatever they have (email first)</option>}
+        <option value="email">Email</option>
+        <option value="whatsapp">WhatsApp</option>
+        <option value="both">Both (WhatsApp for key moments)</option>
+      </select></label>
+  );
+}
+
+export function ClientEditForm({ c }: { c: { id: string; name: string; business: string | null; email: string | null; phone: string | null; channel: string } }) {
   const [state, act, busy] = useActionState<FormState, FormData>(updateClientAction, null);
   return (
     <form action={act} className="ca-form">
@@ -46,8 +63,11 @@ export function ClientEditForm({ c }: { c: { id: string; name: string; business:
         <label className="ca-f"><span>Business</span><input name="business" defaultValue={c.business ?? ""} /></label>
       </div>
       <div className="ca-two">
-        <label className="ca-f"><span>Login email</span><input name="email" type="email" defaultValue={c.email} required /></label>
-        <label className="ca-f"><span>WhatsApp / phone</span><input name="phone" defaultValue={c.phone ?? ""} /></label>
+        <label className="ca-f"><span>Email</span><input name="email" type="email" defaultValue={c.email ?? ""} /></label>
+        <label className="ca-f"><span>WhatsApp number</span><input name="phone" defaultValue={c.phone ?? ""} /></label>
+      </div>
+      <div className="ca-two">
+        <ChannelPick value={c.channel} />
       </div>
       <Msg s={state} />
       <div className="ca-row"><button className="ca-btn" type="submit" disabled={busy}>{busy ? "Saving…" : "Save details"}</button></div>
@@ -56,7 +76,7 @@ export function ClientEditForm({ c }: { c: { id: string; name: string; business:
 }
 
 /** Invite by email, or copy a one-time login link (works when email is down). */
-export function AccessActions({ id, phone }: { id: string; phone: string | null }) {
+export function AccessActions({ id, phone, hasEmail = true }: { id: string; phone: string | null; hasEmail?: boolean }) {
   const [inv, invite, inviting] = useActionState<FormState, FormData>(sendInviteAction, null);
   const [lnk, makeLink, making] = useActionState<FormState, FormData>(copyLinkAction, null);
   const [copied, setCopied] = useState(false);
@@ -64,7 +84,7 @@ export function AccessActions({ id, phone }: { id: string; phone: string | null 
   return (
     <div className="ca-access">
       <div className="ca-row">
-        <form action={invite}><input type="hidden" name="id" value={id} /><button className="ca-btn" type="submit" disabled={inviting}>{inviting ? "Sending…" : "Email the invite"}</button></form>
+        <form action={invite}><input type="hidden" name="id" value={id} /><button className="ca-btn" type="submit" disabled={inviting}>{inviting ? "Sending…" : hasEmail ? "Email the invite" : "Send the invite"}</button></form>
         <form action={makeLink}><input type="hidden" name="id" value={id} /><button className="ca-btn" type="submit" disabled={making}>{making ? "Making…" : "Get a login link"}</button></form>
       </div>
       <Msg s={inv} />
