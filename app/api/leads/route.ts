@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { leadSchema, hashIp, clientIp } from "@/lib/leads";
 import { insertLead, countRecentLeadsByIp, addSystemNote } from "@/lib/db";
 import { notifySlack } from "@/lib/slack";
+import { sendToCrm } from "@/lib/crm";
 import { sendLeadEmails } from "@/lib/mail";
 
 export const dynamic = "force-dynamic";
@@ -50,6 +51,7 @@ export async function POST(req: Request) {
 
     // fire-and-forget: never blocks or fails the response
     void notifySlack(lead);
+    void sendToCrm(lead, { note: "Contact form", noCalls: !!parsed.data.selfService });
     // ledger baseline entry (Mira's lead-detail wireframe: muted SYS row)
     void addSystemNote(
       lead.id,
