@@ -3,6 +3,7 @@ import { z } from "zod";
 import { hashIp, clientIp } from "@/lib/leads";
 import { insertLead, countRecentLeadsByIp, addSystemNote } from "@/lib/db";
 import { notifySlack } from "@/lib/slack";
+import { sendToCrm } from "@/lib/crm";
 import { sendLeadEmails } from "@/lib/mail";
 import { getPricing } from "@/lib/planner";
 import { SIZES, WHEN, buildPlan, planText } from "@/lib/planner-core";
@@ -50,6 +51,7 @@ export async function POST(req: Request) {
       plan: { answers: a, recommended: plan.recommended, phased: plan.phased, options: plan.options.map((o) => ({ tier: o.tier, price: o.price, weeks: o.weeks })), pricesShown: pricing.showPrices, placeholderPrices: pricing.placeholder },
     });
     void notifySlack(lead);
+    void sendToCrm(lead, { note: "Project planner", noCalls: !!lead.self_service });
     void addSystemNote(lead.id, "Lead captured via the project planner (/plan).").catch(() => {});
     if (trapped) void addSystemNote(lead.id, "Spam-trap field was filled (often just browser autofill). Check before replying — no auto thank-you email was sent.").catch(() => {});
     else void sendLeadEmails(lead).then((notes) => Promise.all(notes.map((n) => addSystemNote(lead.id, n)))).catch(() => {});
