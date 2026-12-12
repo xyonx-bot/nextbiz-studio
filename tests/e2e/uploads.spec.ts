@@ -7,7 +7,7 @@ import path from "node:path";
  * images") + grip drag-to-reorder (the wireframe's "drag AND ↑↓" affordance
  * that shipped disabled in the first pass — this closes it).
  *
- * Upload path hits the REAL studio CDN (R2 behind cdn.joyverse.fun) — CI has
+ * Upload path hits the REAL studio CDN (R2 behind cdn.nextbizstudio.com) — CI has
  * no R2 env, so the server answers 503 and the upload test skips cleanly
  * there; it runs fully locally and on the VM.
  *
@@ -84,7 +84,7 @@ test.describe("configurator uploads + drag (S5-10)", () => {
     await page.goto("/projects");
     const img = page.locator("main .entry-photo img").first();
     await expect(img).toBeVisible();
-    expect(await img.getAttribute("src")).toContain("cdn.joyverse.fun");
+    expect(await img.getAttribute("src")).toContain("cdn.nextbizstudio.com");
 
     // restore: clear the override (null = revert to seed) — placeholder back
     await page.request.patch(`/api/config/pages/projects/sections/${entriesRow.id}`, {
@@ -117,7 +117,7 @@ test.describe("configurator uploads + drag (S5-10)", () => {
     await page.goto("/");
     const heroImg = page.locator(".hero-visual img").first();
     await expect(heroImg).toBeVisible();
-    expect(await heroImg.getAttribute("src")).toContain("cdn.joyverse.fun");
+    expect(await heroImg.getAttribute("src")).toContain("cdn.nextbizstudio.com");
     // the real image clips to the hero slot's rounded geometry (28/28/28/90)
     const clip = await page.evaluate(() => {
       const box = document.querySelector(".hero-visual .realimg-box");

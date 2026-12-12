@@ -12,9 +12,9 @@
 - Build authority = Mira's package:
   - `design-sheet.html` → tokens (colors/type/spacing/radius) become `styles/tokens.css` + Tailwind theme. The sheet's hex values are law; code never hardcodes colors inline.
   - `<page>/wireframe.html` (incl. `legal/{privacy,terms,refund,cookie}`) → section tree (`data-wf` sections) maps 1:1 to React components. Port, don't reinterpret.
-  - `HANDOFF.md` → contracts: Phosphor icon names (`cdn.joyverse.fun/mira-assets/phosphor/…`), full nav list, full footer (Explore + Legal ×4), legal cross-links, reading-grid pin rule (`grid-column:2`), ink-link rule (`color:inherit; text-decoration:none` on every `<a>`), neutral-select rule, accent-photo rule, honest-voice rule.
+  - `HANDOFF.md` → contracts: Phosphor icon names (`cdn.nextbizstudio.com/mira-assets/phosphor/…`), full nav list, full footer (Explore + Legal ×4), legal cross-links, reading-grid pin rule (`grid-column:2`), ink-link rule (`color:inherit; text-decoration:none` on every `<a>`), neutral-select rule, accent-photo rule, honest-voice rule.
   - Gray-box placeholders: per Mira's subject/crop/radius notes. Real photos sourced at build per those notes (NOT from the clone repo).
-  - Logo: `https://cdn.joyverse.fun/nextbiz-studio-dark.png` (CDN, per Nina).
+  - Logo: `https://cdn.nextbizstudio.com/nextbiz-studio-dark.png` (CDN, per Nina).
 - Uncovered states (loading/empty/error) built from tokens and logged for Mira review — design problems go BACK to Mira, never silently fixed in code.
 
 ## 2. Stack

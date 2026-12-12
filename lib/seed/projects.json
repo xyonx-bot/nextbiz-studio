@@ -61,7 +61,7 @@
           "v": "Live"
         }
       ],
-      "photo": "https://cdn.joyverse.fun/nbs/projects/beautify-interior/home.jpg",
+      "photo": "https://cdn.nextbizstudio.com/nbs/projects/beautify-interior/home.jpg",
       "photoNote": "Beautify Interior storefront — home page with the featured collection",
       "fig": "Fig. 01 — Storefront, home view",
       "figRight": "Beautify Interior · 2026",
@@ -79,22 +79,22 @@
       ],
       "gallery": [
         {
-          "src": "https://cdn.joyverse.fun/nbs/projects/beautify-interior/catalogue.jpg",
+          "src": "https://cdn.nextbizstudio.com/nbs/projects/beautify-interior/catalogue.jpg",
           "caption": "Catalogue — category filters and sorting across the full range",
           "frame": "browser"
         },
         {
-          "src": "https://cdn.joyverse.fun/nbs/projects/beautify-interior/product.jpg",
+          "src": "https://cdn.nextbizstudio.com/nbs/projects/beautify-interior/product.jpg",
           "caption": "Product page — gallery, pricing, stock and three ways to buy",
           "frame": "browser"
         },
         {
-          "src": "https://cdn.joyverse.fun/nbs/projects/beautify-interior/mobile-home.jpg",
+          "src": "https://cdn.nextbizstudio.com/nbs/projects/beautify-interior/mobile-home.jpg",
           "caption": "Mobile — home",
           "frame": "phone"
         },
         {
-          "src": "https://cdn.joyverse.fun/nbs/projects/beautify-interior/mobile-product.jpg",
+          "src": "https://cdn.nextbizstudio.com/nbs/projects/beautify-interior/mobile-product.jpg",
           "caption": "Mobile — product page",
           "frame": "phone"
         }

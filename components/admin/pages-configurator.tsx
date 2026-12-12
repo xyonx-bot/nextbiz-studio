@@ -815,7 +815,7 @@ function ImageField({
         <div className="imeta">
           <b>{file || "placeholder shown on the site"}</b>
           <small>
-            Replace uploads to the studio CDN (cdn.joyverse.fun) and stages the URL here —
+            Replace uploads to the studio CDN (cdn.nextbizstudio.com) and stages the URL here —
             <b> Save section</b> swaps it live on the public page, no redeploy.
             {err && <span className="uperr">{err}</span>}
           </small>

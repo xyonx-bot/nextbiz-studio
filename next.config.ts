@@ -18,7 +18,7 @@ const nextConfig: NextConfig = {
     remotePatterns: [
       {
         protocol: "https",
-        hostname: "cdn.joyverse.fun",
+        hostname: "cdn.nextbizstudio.com",
         pathname: "/**",
       },
     ],

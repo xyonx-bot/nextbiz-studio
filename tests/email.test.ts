@@ -70,7 +70,7 @@ describe("deliverability guard rails", () => {
     expect(checkAttachments([{ ...pdf, size: 6 * 1048576 }])).toMatch(/under 5 MB/);
   });
   it("renders an https picture, ignores anything else", () => {
-    expect(renderEmail("studio", { subject: "s", body: "b", image: "https://cdn.joyverse.fun/x.png" }).html).toContain('<img src="https://cdn.joyverse.fun/x.png"');
+    expect(renderEmail("studio", { subject: "s", body: "b", image: "https://cdn.nextbizstudio.com/x.png" }).html).toContain('<img src="https://cdn.nextbizstudio.com/x.png"');
     expect(renderEmail("studio", { subject: "s", body: "b", image: "data:image/png;base64,AAA" }).html).not.toContain("<img");
   });
 });

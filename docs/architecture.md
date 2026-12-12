@@ -62,7 +62,7 @@ page_sections(id uuid pk, page_key→pages_config, section_key text,
 
 ## Topbar/Footer chrome contract (HANDOFF §0 — Joydip's direction)
 
-- Topbar 3 zones split by hairlines 82px: brand (logo `https://cdn.joyverse.fun/nextbiz-studio-dark.png`) / nav **Home · About Us · Services · Projects · Contact** / call block. Mobile ≤760: menu button.
+- Topbar 3 zones split by hairlines 82px: brand (logo `https://cdn.nextbizstudio.com/nextbiz-studio-dark.png`) / nav **Home · About Us · Services · Projects · Contact** / call block. Mobile ≤760: menu button.
 - Footer two link columns: **Explore** (same 5) + **Legal** (Privacy Policy / Terms & Conditions / Refund & Cancellation / Cookie Policy). Identical on all 9 pages.
 - Guarded rules from Mira's QC: reading grids pin `grid-column:2`; EVERY `<a>` gets `color:inherit; text-decoration:none` unless a real link style; selects open on neutral prompts.
 

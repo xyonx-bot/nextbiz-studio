@@ -5,7 +5,7 @@ import { isAuthenticated } from "@/lib/auth";
 /**
  * POST /api/config/upload — image upload for the Pages configurator (S5-10,
  * Joydip's ask: editable content should include the photos). Multipart
- * form-data: file. Writes to the studio CDN R2 bucket (cdn.joyverse.fun —
+ * form-data: file. Writes to the studio CDN R2 bucket (cdn.nextbizstudio.com —
  * the same bucket the public site's assets live behind) and returns the
  * public URL; the editor stores it in the section's content (seed key like
  * `photo`), public pages render it live on save — no redeploy.
@@ -33,7 +33,7 @@ export async function POST(req: Request) {
   const secret = process.env.CLOUDFLARE_R2_SECRET_ACCESS_KEY;
   const bucket = process.env.R2_CDN_BUCKET;
   // env may carry the bare domain — normalize to a full https origin
-  const cdnRaw = process.env.CDN_PUBLIC_DOMAIN ?? "https://cdn.joyverse.fun";
+  const cdnRaw = process.env.CDN_PUBLIC_DOMAIN ?? "https://cdn.nextbizstudio.com";
   const cdn = (cdnRaw.startsWith("http") ? cdnRaw : `https://${cdnRaw}`).replace(/\/$/, "");
   if (!accountId || !keyId || !secret || !bucket) {
     return NextResponse.json(
